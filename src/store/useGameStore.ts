@@ -94,6 +94,7 @@ interface StoredState {
   newsLog: NewsLogItem[];
   speechSettings: SpeechSettings;
   generatorConfig: GeneratorConfig;
+  lightweightMode?: boolean;
   voiceTunedV2?: boolean;
 }
 
@@ -148,6 +149,7 @@ function loadInitialState(): StoredState {
             endpointUrl: '',
             modelName: 'template-v1',
           },
+          lightweightMode: Boolean(parsed.lightweightMode),
           voiceTunedV2: true,
         };
       }
@@ -167,6 +169,7 @@ function loadInitialState(): StoredState {
       endpointUrl: '',
       modelName: 'template-v1',
     },
+    lightweightMode: false,
     voiceTunedV2: true,
   };
 }
@@ -362,6 +365,13 @@ export function useGameStore() {
     }));
   }, []);
 
+  const setLightweightMode = useCallback((enabled: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      lightweightMode: enabled,
+    }));
+  }, []);
+
   const exportJson = useCallback((): string => {
     const payload: SaveDataPayload = {
       version: SAVE_VERSION,
@@ -394,6 +404,7 @@ export function useGameStore() {
           ? normalizeSpeechSettings(parsed.speechSettings)
           : prev.speechSettings,
         generatorConfig: prev.generatorConfig,
+        lightweightMode: prev.lightweightMode ?? false,
         voiceTunedV2: true,
       }));
       setSelectedResidentId(parsed.residents[0].id);
@@ -414,6 +425,7 @@ export function useGameStore() {
       newsLog: createInitialNews(residents),
       speechSettings: prev.speechSettings,
       generatorConfig: prev.generatorConfig,
+      lightweightMode: prev.lightweightMode ?? false,
       voiceTunedV2: true,
     }));
     setSelectedResidentId(residents[0].id);
@@ -425,6 +437,7 @@ export function useGameStore() {
     newsLog: state.newsLog,
     speechSettings: state.speechSettings,
     generatorConfig: state.generatorConfig,
+    lightweightMode: Boolean(state.lightweightMode),
     selectedResidentId,
     selectedResident,
     lastSavedAt,
@@ -439,6 +452,7 @@ export function useGameStore() {
     clearNews,
     setSpeechSettings,
     setGeneratorConfig,
+    setLightweightMode,
     exportJson,
     importJson,
     resetToPresets,

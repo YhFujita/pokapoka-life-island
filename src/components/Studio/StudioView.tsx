@@ -11,6 +11,7 @@ interface StudioViewProps {
   residents: ResidentData[];
   selectedResident: ResidentData | null;
   speechSettings: SpeechSettings;
+  lightweightMode: boolean;
   onChangeSpeechSettings: (patch: Partial<SpeechSettings>) => void;
   onSelectResident: (id: string) => void;
   onUpdateResident: (updated: ResidentData) => void;
@@ -23,6 +24,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   residents,
   selectedResident,
   speechSettings,
+  lightweightMode,
   onChangeSpeechSettings,
   onSelectResident,
   onUpdateResident,
@@ -59,7 +61,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
       />
 
       <div className="studio-main-grid">
-        <StudioCanvas3D resident={selectedResident} speechSettings={speechSettings} />
+        <StudioCanvas3D
+          resident={selectedResident}
+          speechSettings={speechSettings}
+          lightweightMode={lightweightMode}
+        />
         <EditorPanel
           resident={selectedResident}
           speechSettings={speechSettings}

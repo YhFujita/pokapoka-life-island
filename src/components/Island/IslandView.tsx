@@ -42,6 +42,7 @@ interface IslandViewProps {
   newsLog: NewsLogItem[];
   speechSettings: SpeechSettings;
   generatorConfig: GeneratorConfig;
+  lightweightMode: boolean;
   getRelationship: (idA: string, idB: string) => RelationshipData;
   onUpdateRelationship: (
     idA: string,
@@ -61,6 +62,7 @@ export const IslandView: React.FC<IslandViewProps> = ({
   newsLog,
   speechSettings,
   generatorConfig,
+  lightweightMode,
   getRelationship,
   onUpdateRelationship,
   onAppendNews,
@@ -227,14 +229,20 @@ export const IslandView: React.FC<IslandViewProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const manager = new IslandSceneManager(container, residents, envMode, {
-      onEncounter: (idA, idB, trigger) => {
-        void triggerConversation(idA, idB, trigger);
+    const manager = new IslandSceneManager(
+      container,
+      residents,
+      envMode,
+      {
+        onEncounter: (idA, idB, trigger) => {
+          void triggerConversation(idA, idB, trigger);
+        },
+        onFocusChange: (id) => setFocusedId(id),
+        onBubblesUpdate: (nextBubbles) => setBubbles(nextBubbles),
+        onResidentStatesUpdate: (states) => setResidentStates(states),
       },
-      onFocusChange: (id) => setFocusedId(id),
-      onBubblesUpdate: (nextBubbles) => setBubbles(nextBubbles),
-      onResidentStatesUpdate: (states) => setResidentStates(states),
-    });
+      lightweightMode
+    );
     managerRef.current = manager;
 
     return () => {
@@ -244,6 +252,10 @@ export const IslandView: React.FC<IslandViewProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    managerRef.current?.setLightweightMode(lightweightMode);
+  }, [lightweightMode]);
 
   useEffect(() => {
     managerRef.current?.syncResidents(residents);

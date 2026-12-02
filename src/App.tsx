@@ -41,6 +41,16 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleToggleLightweightMode = () => {
+    const next = !store.lightweightMode;
+    store.setLightweightMode(next);
+    showToast(
+      next
+        ? '軽量モードを ON にしました（影OFF・解像度1倍・30fps省負荷）'
+        : '通常モードに戻しました（影ON・高解像度・60fps）'
+    );
+  };
+
   return (
     <div className="app-shell">
       <HeaderNav
@@ -48,6 +58,7 @@ export const App: React.FC = () => {
         onChangeTab={setActiveTab}
         residentCount={store.residents.length}
         speechSettings={store.speechSettings}
+        lightweightMode={store.lightweightMode}
         onToggleSpeech={() =>
           store.setSpeechSettings({ enabled: !store.speechSettings.enabled })
         }
@@ -56,6 +67,7 @@ export const App: React.FC = () => {
             voiceMode: store.speechSettings.voiceMode === 'tts' ? 'mumble' : 'tts',
           })
         }
+        onToggleLightweightMode={handleToggleLightweightMode}
         onExportJson={handleExportJson}
         onImportJson={handleImportJson}
         onResetPresets={handleResetPresets}
@@ -70,6 +82,7 @@ export const App: React.FC = () => {
             residents={store.residents}
             selectedResident={store.selectedResident}
             speechSettings={store.speechSettings}
+            lightweightMode={store.lightweightMode}
             onChangeSpeechSettings={store.setSpeechSettings}
             onSelectResident={store.setSelectedResidentId}
             onUpdateResident={store.updateResident}
@@ -93,6 +106,7 @@ export const App: React.FC = () => {
             newsLog={store.newsLog}
             speechSettings={store.speechSettings}
             generatorConfig={store.generatorConfig}
+            lightweightMode={store.lightweightMode}
             getRelationship={store.getRelationship}
             onUpdateRelationship={store.updateRelationship}
             onAppendNews={store.appendNews}

@@ -29,11 +29,14 @@ export class IslandSceneManager {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly controls: OrbitControls;
+  private readonly sunLight: THREE.DirectionalLight;
   private readonly callbacks: IslandSceneCallbacks;
 
   private environment: BuiltEnvironment;
   private envMode: IslandEnvironmentMode = 'island';
+  private lightweightMode = false;
   private agents = new Map<string, ResidentAgent>();
+  private agentList: ResidentAgent[] = [];
 
   private focusedResidentId: string | null = null;
   private grabbedAgent: ResidentAgent | null = null;
@@ -42,11 +45,16 @@ export class IslandSceneManager {
   private readonly pointer = new THREE.Vector2();
   private readonly hitPoint = new THREE.Vector3();
   private readonly projVec = new THREE.Vector3();
+  private readonly focusTargetVec = new THREE.Vector3();
 
   private activeBubbles = new Map<string, ActiveBubble>();
+  private hadActiveBubbles = false;
+  private lastBubbleSignature = '';
+  private lastStatesSignature = '';
   private rafId = 0;
   private readonly clock = new THREE.Clock();
   private elapsed = 0;
+  private frameAccum = 0;
   private encounterCheckAccum = 0;
   private stateEmitAccum = 0;
   private readonly resizeObserver: ResizeObserver;
@@ -55,11 +63,13 @@ export class IslandSceneManager {
     container: HTMLElement,
     initialResidents: ResidentData[],
     mode: IslandEnvironmentMode,
-    callbacks: IslandSceneCallbacks
+    callbacks: IslandSceneCallbacks,
+    lightweightMode = false
   ) {
     this.container = container;
     this.callbacks = callbacks;
     this.envMode = mode;
+    this.lightweightMode = lightweightMode;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -70,10 +80,13 @@ export class IslandSceneManager {
     );
     this.camera.position.set(0, 10.5, 14.5);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !lightweightMode,
+      powerPreference: lightweightMode ? 'low-power' : 'high-performance',
+    });
+    this.renderer.setPixelRatio(lightweightMode ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !lightweightMode;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
@@ -92,7 +105,7 @@ export class IslandSceneManager {
 
     const sun = new THREE.DirectionalLight('#fff9eb', 1.45);
     sun.position.set(11, 18, 10);
-    sun.castShadow = true;
+    sun.castShadow = !lightweightMode;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -15;
     sun.shadow.camera.right = 15;
@@ -101,6 +114,7 @@ export class IslandSceneManager {
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 45;
     sun.shadow.bias = -0.0006;
+    this.sunLight = sun;
     this.scene.add(sun);
 
     this.environment = buildIslandEnvironment(mode);
@@ -144,6 +158,41 @@ export class IslandSceneManager {
     this.resetCamera();
   }
 
+  public setLightweightMode(enabled: boolean): void {
+    if (this.lightweightMode === enabled) return;
+    this.lightweightMode = enabled;
+    this.frameAccum = 0;
+
+    // 解像度（DPR）を即時反映
+    this.renderer.setPixelRatio(enabled ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(
+      Math.max(1, this.container.clientWidth),
+      Math.max(1, this.container.clientHeight)
+    );
+
+    // シャドウマップのON/OFFとGPUメモリ解放
+    this.renderer.shadowMap.enabled = !enabled;
+    this.sunLight.castShadow = !enabled;
+    if (enabled) {
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    } else {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // マテリアルのシェーダー再コンパイルを促して影のON/OFFを即座に反映
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          m.needsUpdate = true;
+        }
+      }
+    });
+  }
+
   public syncResidents(residents: ResidentData[]): void {
     const incomingIds = new Set(residents.map((r) => r.id));
 
@@ -173,6 +222,8 @@ export class IslandSceneManager {
         this.scene.add(agent.character.rootGroup);
       }
     });
+
+    this.agentList = Array.from(this.agents.values());
   }
 
   private findSafeSpawn(index: number, total: number): { x: number; z: number } {
@@ -384,6 +435,7 @@ export class IslandSceneManager {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     const list: SpeechBubbleOverlay[] = [];
+    let signature = '';
 
     for (const bubble of this.activeBubbles.values()) {
       const agent = this.agents.get(bubble.residentId);
@@ -392,9 +444,10 @@ export class IslandSceneManager {
       this.projVec.y += 0.45;
       this.projVec.project(this.camera);
       const visible = this.projVec.z >= -1 && this.projVec.z <= 1;
-      const sx = (this.projVec.x * 0.5 + 0.5) * w;
-      const sy = (-this.projVec.y * 0.5 + 0.5) * h;
+      const sx = Math.round(((this.projVec.x * 0.5 + 0.5) * w) * 2) / 2;
+      const sy = Math.round(((-this.projVec.y * 0.5 + 0.5) * h) * 2) / 2;
 
+      signature += `${bubble.residentId}|${bubble.text}|${bubble.emotion}|${visible ? 1 : 0}|${sx}|${sy};`;
       list.push({
         residentId: bubble.residentId,
         speakerName: bubble.speakerName,
@@ -405,17 +458,42 @@ export class IslandSceneManager {
         visible,
       });
     }
-    this.callbacks.onBubblesUpdate(list);
+
+    // 座標や内容に変化があったときだけ React 側へ通知（不要な再レンダリングを防止）
+    if (signature !== this.lastBubbleSignature) {
+      this.lastBubbleSignature = signature;
+      this.hadActiveBubbles = list.length > 0;
+      this.callbacks.onBubblesUpdate(list);
+    }
   }
 
   private animate = (): void => {
     this.rafId = requestAnimationFrame(this.animate);
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const rawDt = this.clock.getDelta();
+
+    // 非表示タブ時は描画をスキップしてCPU/GPU負荷を抑制
+    if (typeof document !== 'undefined' && document.hidden) {
+      return;
+    }
+
+    // 軽量モード時は描画を約30fpsに抑えてCPU/GPU/発熱負荷を軽減
+    let dt: number;
+    if (this.lightweightMode) {
+      this.frameAccum += rawDt;
+      if (this.frameAccum < 1 / 31) {
+        return;
+      }
+      dt = Math.min(this.frameAccum, 0.08);
+      this.frameAccum = 0;
+    } else {
+      dt = Math.min(rawDt, 0.05);
+    }
+
     this.elapsed += dt;
 
     this.environment.update(dt, this.elapsed);
 
-    const allAgents = Array.from(this.agents.values());
+    const allAgents = this.agentList;
     for (const agent of allAgents) {
       agent.update(
         dt,
@@ -448,35 +526,42 @@ export class IslandSceneManager {
     if (this.focusedResidentId) {
       const targetAgent = this.agents.get(this.focusedResidentId);
       if (targetAgent) {
-        const desired = new THREE.Vector3(
+        this.focusTargetVec.set(
           targetAgent.position.x,
           targetAgent.position.y + 1.35,
           targetAgent.position.z
         );
-        this.controls.target.lerp(desired, Math.min(1, dt * 6));
+        this.controls.target.lerp(this.focusTargetVec, Math.min(1, dt * 6));
       }
     }
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
 
-    // 吹き出し位置の毎フレーム更新
+    // 吹き出し位置の差分更新（吹き出しが無い間の毎フレーム再レンダリングを解消）
     if (this.activeBubbles.size > 0) {
       this.emitBubbleOverlays();
-    } else {
+    } else if (this.hadActiveBubbles) {
+      this.hadActiveBubbles = false;
+      this.lastBubbleSignature = '';
       this.callbacks.onBubblesUpdate?.([]);
     }
 
-    // 住人ステータス表示の定期更新（0.6秒ごと）
+    // 住人ステータス表示の差分更新（0.6秒ごと、変化時のみ通知）
     this.stateEmitAccum += dt;
     if (this.stateEmitAccum >= 0.6) {
       this.stateEmitAccum = 0;
       if (this.callbacks.onResidentStatesUpdate) {
+        let signature = '';
         const map: Record<string, string> = {};
         for (const a of allAgents) {
           map[a.id] = a.stateLabel;
+          signature += `${a.id}:${a.stateLabel};`;
         }
-        this.callbacks.onResidentStatesUpdate(map);
+        if (signature !== this.lastStatesSignature) {
+          this.lastStatesSignature = signature;
+          this.callbacks.onResidentStatesUpdate(map);
+        }
       }
     }
   };

@@ -11,6 +11,7 @@ import type { SpeechSettings } from '../../types/island';
 interface StudioCanvas3DProps {
   resident: ResidentData;
   speechSettings: SpeechSettings;
+  lightweightMode: boolean;
 }
 
 const EMOTION_BUTTONS: Array<{
@@ -27,11 +28,20 @@ const EMOTION_BUTTONS: Array<{
   { emotion: 'surprised', action: 'surprised', icon: 'sparkle', label: '驚き', emoji: '😲' },
 ];
 
-export const StudioCanvas3D: React.FC<StudioCanvas3DProps> = ({ resident, speechSettings }) => {
+export const StudioCanvas3D: React.FC<StudioCanvas3DProps> = ({
+  resident,
+  speechSettings,
+  lightweightMode,
+}) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const characterRef = useRef<ResidentCharacter3D | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const lightweightModeRef = useRef(lightweightMode);
+  lightweightModeRef.current = lightweightMode;
 
   const [activeEmotion, setActiveEmotion] = useState<EmotionType>('neutral');
   const [isWalking, setIsWalking] = useState(false);
@@ -43,8 +53,10 @@ export const StudioCanvas3D: React.FC<StudioCanvas3DProps> = ({ resident, speech
     const container = mountRef.current;
     if (!container) return;
 
+    const initialLight = lightweightModeRef.current;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#eef7ff');
+    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
       38,
@@ -55,12 +67,16 @@ export const StudioCanvas3D: React.FC<StudioCanvas3DProps> = ({ resident, speech
     camera.position.set(0, 1.9, 4.85);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !initialLight,
+      powerPreference: initialLight ? 'low-power' : 'high-performance',
+    });
+    renderer.setPixelRatio(initialLight ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !initialLight;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    rendererRef.current = renderer;
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -79,11 +95,12 @@ export const StudioCanvas3D: React.FC<StudioCanvas3DProps> = ({ resident, speech
 
     const keyLight = new THREE.DirectionalLight('#fffbf2', 1.35);
     keyLight.position.set(3.2, 5.5, 4.5);
-    keyLight.castShadow = true;
+    keyLight.castShadow = !initialLight;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 15;
     keyLight.shadow.bias = -0.0005;
+    keyLightRef.current = keyLight;
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight('#b5dcff', 0.65);
@@ -191,10 +208,29 @@ export const StudioCanvas3D: React.FC<StudioCanvas3DProps> = ({ resident, speech
 
     // アニメーションループ
     let rafId = 0;
+    let frameAccum = 0;
     const clock = new THREE.Clock();
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const rawDt = clock.getDelta();
+
+      // 非表示タブ時は描画をスキップ
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
+
+      // 軽量モード時は描画を約30fpsに抑えて省負荷化
+      let dt: number;
+      if (lightweightModeRef.current) {
+        frameAccum += rawDt;
+        if (frameAccum < 1 / 31) {
+          return;
+        }
+        dt = Math.min(frameAccum, 0.08);
+        frameAccum = 0;
+      } else {
+        dt = Math.min(rawDt, 0.05);
+      }
 
       // 離した後は自然に中央・床へ戻る物理
       if (!dragging) {
@@ -232,9 +268,44 @@ export const StudioCanvas3D: React.FC<StudioCanvas3DProps> = ({ resident, speech
         container.removeChild(renderer.domElement);
       }
       characterRef.current = null;
+      rendererRef.current = null;
+      sceneRef.current = null;
+      keyLightRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 軽量モード切替をスタジオ3Dへリアルタイム反映
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const keyLight = keyLightRef.current;
+    const scene = sceneRef.current;
+    const container = mountRef.current;
+    if (!renderer || !keyLight || !scene || !container) return;
+
+    renderer.setPixelRatio(lightweightMode ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+    renderer.shadowMap.enabled = !lightweightMode;
+    keyLight.castShadow = !lightweightMode;
+
+    if (lightweightMode) {
+      if (keyLight.shadow.map) {
+        keyLight.shadow.map.dispose();
+        keyLight.shadow.map = null;
+      }
+    } else {
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          m.needsUpdate = true;
+        }
+      }
+    });
+  }, [lightweightMode]);
 
   // 住人データ変更をリアルタイム反映
   useEffect(() => {

@@ -1,7 +1,8 @@
-// 上部ナビゲーションバー（スタジオ / 箱庭切替・音声ON/OFF・JSON保存/読込）
+// 上部ナビゲーションバー（スタジオ / 箱庭切替・音声ON/OFF・軽量モード・JSON保存/読込）
 import React, { useRef } from 'react';
 import {
   Download,
+  Feather,
   Mic,
   Music,
   Palette,
@@ -20,8 +21,10 @@ interface HeaderNavProps {
   onChangeTab: (tab: AppTab) => void;
   residentCount: number;
   speechSettings: SpeechSettings;
+  lightweightMode: boolean;
   onToggleSpeech: () => void;
   onToggleVoiceMode: () => void;
+  onToggleLightweightMode: () => void;
   onExportJson: () => void;
   onImportJson: (text: string) => void;
   onResetPresets: () => void;
@@ -33,8 +36,10 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onChangeTab,
   residentCount,
   speechSettings,
+  lightweightMode,
   onToggleSpeech,
   onToggleVoiceMode,
+  onToggleLightweightMode,
   onExportJson,
   onImportJson,
   onResetPresets,
@@ -113,6 +118,17 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
         >
           {speechSettings.voiceMode === 'mumble' ? <Music size={15} /> : <Mic size={15} />}
           <span>{speechSettings.voiceMode === 'mumble' ? 'モゴモゴ声' : '日本語読み上げ'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`icon-pill ${lightweightMode ? 'pill-on' : 'pill-off'}`}
+          onClick={onToggleLightweightMode}
+          aria-pressed={lightweightMode}
+          title="影・高解像度描画・フレームレートを抑えて省メモリPC（Surface Go 2 等）で軽く動かします"
+        >
+          <Feather size={15} />
+          <span>{lightweightMode ? '軽量 ON' : '軽量 OFF'}</span>
         </button>
 
         <button
